@@ -1,65 +1,47 @@
 name: release
-
-# Only do the release on vx.y.z tags.
 on:
-  push:
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+"
-      - "dev[0-9]+.[0-9]+.[0-9]+"
-
-# We need this to be able to create releases.
+  push: null
 permissions:
   contents: write
-
 jobs:
-  # The create-release job runs purely to initialize the GitHub release itself,
-  # and names the release after the `x.y.z` tag that was pushed. It's separate
-  # from building the release so that we only create the release once.
   create-release:
     name: create-release
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Get the release version from the tag
-        if: env.VERSION == ''
-        run: |
-          echo "VERSION=${{ github.ref_name }}" >>$GITHUB_ENV
-          echo "VERSION_NUMBER=$(echo ${{ github.ref_name }} | sed -e 's/^v//' -e 's/^dev//')" >>$GITHUB_ENV
-      - name: Show the version
-        run: |
-          echo "VERSION = $VERSION"
-          echo "VERSION_NUMBER = $VERSION_NUMBER"
-      - name: Check that tag version and Cargo.toml version are the same
-        shell: bash
-        run: |
-          if ! grep -q "package.version = \"$VERSION_NUMBER\"" Cargo.toml
-          then
-            echo "version does not match Cargo.toml" >&2
-            exit 1
-          fi
-      - name: Create GitHub release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$VERSION" --draft --verify-tag --title "$VERSION"
+    - uses: actions/checkout@v4
+    - name: Get the release version from the tag
+      if: env.VERSION == ''
+      run: 'echo "VERSION=${{ github.ref_name }}" >>$GITHUB_ENV
+
+        echo "VERSION_NUMBER=$(echo ${{ github.ref_name }} | sed -e ''s/^v//'' -e ''s/^dev//'')" >>$GITHUB_ENV
+
+        '
+    - name: Show the version
+      run: 'echo "VERSION = $VERSION"
+
+        echo "VERSION_NUMBER = $VERSION_NUMBER"
+
+        '
+    - name: Check that tag version and Cargo.toml version are the same
+      shell: bash
+      run: "if ! grep -q \"package.version = \\\"$VERSION_NUMBER\\\"\" Cargo.toml\nthen\n  echo \"version\
+        \ does not match Cargo.toml\" >&2\n  exit 1\nfi\n"
+    - name: Create GitHub release
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: gh release create "$VERSION" --draft --verify-tag --title "$VERSION"
     outputs:
       version: ${{ env.VERSION }}
       version_number: ${{ env.VERSION_NUMBER }}
-
   build-release:
     name: build-release
-    needs: ['create-release']
+    needs:
+    - create-release
     runs-on: ${{ matrix.os }}
     env:
-      # For some builds, we use cross to test on 32-bit and big-endian
-      # systems.
       CARGO: cargo
-      # When CARGO is set to CROSS, this is set to `--target matrix.target`.
-      TARGET_FLAGS:
-      # When CARGO is set to CROSS, TARGET_DIR includes matrix.target.
+      TARGET_FLAGS: null
       TARGET_DIR: ./target
-      # Bump this as appropriate. We pin to a version to make sure CI
-      # continues to work as cross releases in the past have broken things
-      # in subtle ways.
       CROSS_VERSION: v0.2.5
       RUST_BACKTRACE: 1
     strategy:
@@ -134,291 +116,286 @@ jobs:
           os: windows-latest
           rust: nightly
           target: i686-pc-windows-msvc
-
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-
     - name: Install packages
       if: matrix.os == 'ubuntu-latest'
       shell: bash
       run: sudo apt install git musl-tools rsync zsh
-
     - name: Install Rust
       uses: dtolnay/rust-toolchain@master
       with:
         toolchain: ${{ matrix.rust }}
         target: ${{ matrix.target }}
-
     - name: Use Cross
       if: matrix.os == 'ubuntu-latest' && matrix.target != ''
       shell: bash
-      run: |
-        # In the past, new releases of 'cross' have broken CI. So for now, we
+      run: '# In the past, new releases of ''cross'' have broken CI. So for now, we
+
         # pin it. We also use their pre-compiled binary releases because cross
+
         # has over 100 dependencies and takes a bit to compile.
+
         dir="$RUNNER_TEMP/cross-download"
+
         mkdir "$dir"
+
         echo "$dir" >> $GITHUB_PATH
+
         cd "$dir"
+
         curl -LO "https://github.com/cross-rs/cross/releases/download/$CROSS_VERSION/cross-x86_64-unknown-linux-musl.tar.gz"
+
         tar xf cross-x86_64-unknown-linux-musl.tar.gz
+
         echo "CARGO=cross" >> $GITHUB_ENV
 
+        '
     - name: Set target variables
       shell: bash
-      run: |
-        echo "TARGET_FLAGS=--target ${{ matrix.target }}" >> $GITHUB_ENV
+      run: 'echo "TARGET_FLAGS=--target ${{ matrix.target }}" >> $GITHUB_ENV
+
         echo "TARGET_DIR=./target/${{ matrix.target }}" >> $GITHUB_ENV
 
+        '
     - name: Show command used for Cargo
       shell: bash
-      run: |
-        echo "cargo command is: ${{ env.CARGO }}"
+      run: 'echo "cargo command is: ${{ env.CARGO }}"
+
         echo "target flag is: ${{ env.TARGET_FLAGS }}"
+
         echo "target dir is: ${{ env.TARGET_DIR }}"
 
+        '
     - name: Build release binary
       shell: bash
-      run: |
-        ${{ env.CARGO }} build --verbose --release ${{ env.TARGET_FLAGS }}
-        if test "${{ matrix.os }}" = "windows-latest"
-        then
-            bin="target/${{ matrix.target }}/release/garden.exe"
-        else
-            bin="target/${{ matrix.target }}/release/garden"
-        fi
-        echo "BIN_CORE=$bin" >>$GITHUB_ENV
-
+      run: "${{ env.CARGO }} build --verbose --release ${{ env.TARGET_FLAGS }}\nif test \"${{ matrix.os\
+        \ }}\" = \"windows-latest\"\nthen\n    bin=\"target/${{ matrix.target }}/release/garden.exe\"\n\
+        else\n    bin=\"target/${{ matrix.target }}/release/garden\"\nfi\necho \"BIN_CORE=$bin\" >>$GITHUB_ENV\n"
     - name: Build release GUI binary
       shell: bash
       if: matrix.build == 'linux-gui'
-      run: |
-        ${{ env.CARGO }} build --verbose --release --package garden-gui ${{ env.TARGET_FLAGS }}
+      run: '${{ env.CARGO }} build --verbose --release --package garden-gui ${{ env.TARGET_FLAGS }}
+
         echo "BIN_GUI=target/${{ matrix.target }}/release/garden-gui" >>$GITHUB_ENV
 
+        '
     - name: Strip release binary (macos)
       if: matrix.os == 'macos-latest'
       shell: bash
       run: strip "$BIN_CORE"
-
     - name: Strip release binary (cross)
       if: env.CARGO == 'cross'
       shell: bash
-      run: |
-        docker run --rm -v \
-          "$PWD/target:/target:Z" \
-          "ghcr.io/cross-rs/${{ matrix.target }}:main" \
-          "${{ matrix.strip }}" \
-          "/$BIN_CORE"
-
+      run: "docker run --rm -v \\\n  \"$PWD/target:/target:Z\" \\\n  \"ghcr.io/cross-rs/${{ matrix.target\
+        \ }}:main\" \\\n  \"${{ matrix.strip }}\" \\\n  \"/$BIN_CORE\"\n"
     - name: Strip release binary (gui)
       if: matrix.build == 'linux-gui'
       shell: bash
-      run: |
-        strip "$BIN_GUI"
+      run: 'strip "$BIN_GUI"
 
+        '
     - name: Determine archive name
       shell: bash
-      run: |
-        version_number="${{ needs.create-release.outputs.version_number }}"
+      run: 'version_number="${{ needs.create-release.outputs.version_number }}"
+
         echo "ARCHIVE_CORE=garden-${version_number}-${{ matrix.target }}" >>$GITHUB_ENV
 
+        '
     - name: Determine GUI archive name
       if: matrix.build == 'linux-gui'
       shell: bash
-      run: |
-        version_number="${{ needs.create-release.outputs.version_number }}"
+      run: 'version_number="${{ needs.create-release.outputs.version_number }}"
+
         echo "ARCHIVE_GUI=garden-gui-${version_number}-${{ matrix.target }}" >>$GITHUB_ENV
 
+        '
     - name: Creating directory for archive
       shell: bash
-      run: |
-        mkdir -p "$ARCHIVE_CORE"/{completion,doc}
+      run: 'mkdir -p "$ARCHIVE_CORE"/{completion,doc}
+
         cp "$BIN_CORE" "$ARCHIVE_CORE"/
+
         cp doc/src/changelog.md "$ARCHIVE_CORE"/doc/CHANGELOG.md
+
         cp README.md LICENSE "$ARCHIVE_CORE"/doc
 
+        '
     - name: Creating directory for GUI archive
       if: matrix.build == 'linux-gui'
       shell: bash
-      run: |
-        mkdir -p "$ARCHIVE_GUI"
+      run: 'mkdir -p "$ARCHIVE_GUI"
+
         cp "$BIN_GUI" "$ARCHIVE_GUI"/
 
+        '
     - name: Generate completions (no emulation)
       if: matrix.qemu == '' && matrix.build != 'win-msvc' && matrix.build != 'win-gnu'
       shell: bash
-      run: |
-        "$BIN_CORE" --version
+      run: '"$BIN_CORE" --version
+
         "$BIN_CORE" --define debdir="$ARCHIVE_CORE" pkg/deb/completion -vv
+
         "$BIN_CORE" completion powershell >"$ARCHIVE_CORE/completion/_garden.ps1"
 
+        '
     - name: Generate completions (emulation)
       if: matrix.qemu != '' && matrix.build != 'win-msvc' && matrix.build != 'win-gnu'
       shell: bash
-      run: |
-        docker run --rm -v \
-          "$PWD/target:/target:Z" \
-          "ghcr.io/cross-rs/${{ matrix.target }}:main" \
-          "${{ matrix.qemu }}" "/$BIN_CORE" --version
-        docker run --rm -v \
-          "$PWD/target:/target:Z" \
-          "ghcr.io/cross-rs/${{ matrix.target }}:main" \
-          "${{ matrix.qemu }}" "/$BIN_CORE" \
-            completion bash >"$ARCHIVE_CORE/completion/garden.bash"
-        docker run --rm -v \
-          "$PWD/target:/target:Z" \
-          "ghcr.io/cross-rs/${{ matrix.target }}:main" \
-          "${{ matrix.qemu }}" "/$BIN_CORE" \
-            completion fish >"$ARCHIVE_CORE/completion/garden.fish"
-        docker run --rm -v \
-          "$PWD/target:/target:Z" \
-          "ghcr.io/cross-rs/${{ matrix.target }}:main" \
-          "${{ matrix.qemu }}" "/$BIN_CORE" \
-            completion powershell >"$ARCHIVE_CORE/completion/_garden.ps1"
-        docker run --rm -v \
-          "$PWD/target:/target:Z" \
-          "ghcr.io/cross-rs/${{ matrix.target }}:main" \
-          "${{ matrix.qemu }}" "/$BIN_CORE" \
-            completion zsh >"$ARCHIVE_CORE/completion/_garden"
-
+      run: "docker run --rm -v \\\n  \"$PWD/target:/target:Z\" \\\n  \"ghcr.io/cross-rs/${{ matrix.target\
+        \ }}:main\" \\\n  \"${{ matrix.qemu }}\" \"/$BIN_CORE\" --version\ndocker run --rm -v \\\n  \"\
+        $PWD/target:/target:Z\" \\\n  \"ghcr.io/cross-rs/${{ matrix.target }}:main\" \\\n  \"${{ matrix.qemu\
+        \ }}\" \"/$BIN_CORE\" \\\n    completion bash >\"$ARCHIVE_CORE/completion/garden.bash\"\ndocker\
+        \ run --rm -v \\\n  \"$PWD/target:/target:Z\" \\\n  \"ghcr.io/cross-rs/${{ matrix.target }}:main\"\
+        \ \\\n  \"${{ matrix.qemu }}\" \"/$BIN_CORE\" \\\n    completion fish >\"$ARCHIVE_CORE/completion/garden.fish\"\
+        \ndocker run --rm -v \\\n  \"$PWD/target:/target:Z\" \\\n  \"ghcr.io/cross-rs/${{ matrix.target\
+        \ }}:main\" \\\n  \"${{ matrix.qemu }}\" \"/$BIN_CORE\" \\\n    completion powershell >\"$ARCHIVE_CORE/completion/_garden.ps1\"\
+        \ndocker run --rm -v \\\n  \"$PWD/target:/target:Z\" \\\n  \"ghcr.io/cross-rs/${{ matrix.target\
+        \ }}:main\" \\\n  \"${{ matrix.qemu }}\" \"/$BIN_CORE\" \\\n    completion zsh >\"$ARCHIVE_CORE/completion/_garden\"\
+        \n"
     - name: Build archive (Windows)
       shell: bash
       if: matrix.os == 'windows-latest'
-      run: |
-        7z a "$ARCHIVE_CORE.zip" "$ARCHIVE_CORE"
+      run: '7z a "$ARCHIVE_CORE.zip" "$ARCHIVE_CORE"
+
         certutil -hashfile "$ARCHIVE_CORE.zip" SHA256 > "$ARCHIVE_CORE.zip.sha256"
+
         echo "ASSET_CORE=$ARCHIVE_CORE.zip" >>$GITHUB_ENV
+
         echo "ASSET_CORE_SUM=$ARCHIVE_CORE.zip.sha256" >>$GITHUB_ENV
 
+        '
     - name: Build archive (Unix)
       shell: bash
       if: matrix.os != 'windows-latest'
-      run: |
-        tar czf "$ARCHIVE_CORE.tar.gz" "$ARCHIVE_CORE"
+      run: 'tar czf "$ARCHIVE_CORE.tar.gz" "$ARCHIVE_CORE"
+
         shasum -a 256 "$ARCHIVE_CORE.tar.gz" >"$ARCHIVE_CORE.tar.gz.sha256"
+
         echo "ASSET_CORE=$ARCHIVE_CORE.tar.gz" >>$GITHUB_ENV
+
         echo "ASSET_CORE_SUM=$ARCHIVE_CORE.tar.gz.sha256" >>$GITHUB_ENV
 
+        '
     - name: Build archive (gui)
       shell: bash
       if: matrix.build == 'linux-gui'
-      run: |
-        tar czf "$ARCHIVE_GUI.tar.gz" "$ARCHIVE_GUI"
+      run: 'tar czf "$ARCHIVE_GUI.tar.gz" "$ARCHIVE_GUI"
+
         shasum -a 256 "$ARCHIVE_GUI.tar.gz" >"$ARCHIVE_GUI.tar.gz.sha256"
+
         echo "ASSET_GUI=$ARCHIVE_GUI.tar.gz" >>$GITHUB_ENV
+
         echo "ASSET_GUI_SUM=$ARCHIVE_GUI.tar.gz.sha256" >>$GITHUB_ENV
 
+        '
     - name: Upload release archive
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       shell: bash
-      run: |
-        version="${{ needs.create-release.outputs.version }}"
+      run: 'version="${{ needs.create-release.outputs.version }}"
+
         gh release upload "$version" ${{ env.ASSET_CORE }} ${{ env.ASSET_CORE_SUM }}
 
+        '
     - name: Upload GUI release archive
       if: matrix.build == 'linux-gui'
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       shell: bash
-      run: |
-        version="${{ needs.create-release.outputs.version }}"
+      run: 'version="${{ needs.create-release.outputs.version }}"
+
         gh release upload "$version" ${{ env.ASSET_GUI }} ${{ env.ASSET_GUI_SUM }}
 
+        '
   build-release-deb:
     name: build-release-deb
-    needs: ['create-release']
+    needs:
+    - create-release
     runs-on: ubuntu-latest
     env:
       TARGET_MUSL: x86_64-unknown-linux-musl
       TARGET_GNU: x86_64-unknown-linux-gnu
       RUST_BACKTRACE: 1
-
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
-
     - name: Install packages
       shell: bash
       run: sudo apt install git musl-tools rsync
-
-    - name: Install Rust
-      run: |
-        rustup toolchain install nightly --profile minimal --no-self-update
-        rustup target add ${{ env.TARGET_MUSL }}
-        rustup target add ${{ env.TARGET_GNU }}
-
+    - name: Install Rust (musl)
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: nightly
+        target: ${{ env.TARGET_MUSL }}
+    - name: Install Rust (gnu)
+      uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: nightly
+        target: ${{ env.TARGET_GNU }}
     - name: Install mdbook
-      shell: bash
-      run: |
-        version=v0.4.48
-        curl -sSL https://github.com/rust-lang/mdBook/releases/download/${version}/mdbook-${version}-x86_64-unknown-linux-gnu.tar.gz |
-          tar -xz --directory=${HOME}/.cargo/bin
-
+      run: "version=v0.4.43\ncurl -sSL https://github.com/rust-lang/mdBook/releases/download/${version}/mdbook-${version}-x86_64-unknown-linux-gnu.tar.gz\
+        \ |\n  tar -xz --directory=${HOME}/.cargo/bin\n"
     - name: Install cargo-deb
       shell: bash
       run: cargo install cargo-deb
-
-    # 'cargo deb' does not seem to provide a way to specify an asset that is
-    # created at build time. To work around this, we force a debug build, copy out the
-    # man page (and shell completions) produced from that build, put it into a
-    # predictable location and then build the deb, which knows where to look.
     - name: Build debug binary to create release assets
       shell: bash
-      run: |
-        cargo build --target ${{ env.TARGET_MUSL }}
+      run: 'cargo build --target ${{ env.TARGET_MUSL }}
+
         echo "BIN_CORE=target/${{ env.TARGET_MUSL }}/debug/garden" >>$GITHUB_ENV
 
+        '
     - name: Create deployment directory
       shell: bash
-      run: |
-        dir=target/deb
+      run: 'dir=target/deb
+
         mkdir -p "$dir"
+
         echo "DEPLOY_DIR=$dir" >>$GITHUB_ENV
 
+        '
     - name: Generate shell completions
       shell: bash
-      run: |
-        "$BIN_CORE" pkg/deb/completion -vv
+      run: '"$BIN_CORE" pkg/deb/completion -vv
 
+        '
     - name: Generate user documentation
       shell: bash
-      run: |
-        "$BIN_CORE" pkg/deb/doc -vv
+      run: '"$BIN_CORE" pkg/deb/doc -vv
 
+        '
     - name: Build Debian release binary
       shell: bash
-      run: |
-        "$BIN_CORE" \
-          --define target=${{ env.TARGET_MUSL }} \
-          --define target-gui=${{ env.TARGET_GNU }} \
-          pkg/deb/build -vv
-        "$BIN_CORE" \
-          --define target=${{ env.TARGET_MUSL }} \
-          --define target-gui=${{ env.TARGET_GNU }} \
-          pkg/deb/package -vv
-        version_number="${{ needs.create-release.outputs.version_number }}"
-        echo "DEB_DIR=target/debian" >>$GITHUB_ENV
-        echo "DEB_CORE_NAME=garden_${version_number}-1_amd64.deb" >>$GITHUB_ENV
-        echo "DEB_GUI_NAME=garden-gui_${version_number}-1_amd64.deb" >>$GITHUB_ENV
-
+      run: "\"$BIN_CORE\" \\\n  --define target=${{ env.TARGET_MUSL }} \\\n  --define target-gui=${{ env.TARGET_GNU\
+        \ }} \\\n  pkg/deb/build -vv\n\"$BIN_CORE\" \\\n  --define target=${{ env.TARGET_MUSL }} \\\n\
+        \  --define target-gui=${{ env.TARGET_GNU }} \\\n  pkg/deb/package -vv\nversion_number=\"${{ needs.create-release.outputs.version_number\
+        \ }}\"\necho \"DEB_DIR=target/debian\" >>$GITHUB_ENV\necho \"DEB_CORE_NAME=garden_${version_number}-1_amd64.deb\"\
+        \ >>$GITHUB_ENV\necho \"DEB_GUI_NAME=garden-gui_${version_number}-1_amd64.deb\" >>$GITHUB_ENV\n"
     - name: Create sha256 sum of deb file
       shell: bash
-      run: |
-        cd "$DEB_DIR"
+      run: 'cd "$DEB_DIR"
+
         shasum -a 256 "$DEB_CORE_NAME" >"$DEB_CORE_NAME.sha256"
+
         shasum -a 256 "$DEB_GUI_NAME" >"$DEB_GUI_NAME.sha256"
+
         echo "SUM_CORE=$DEB_CORE_NAME.sha256" >>$GITHUB_ENV
+
         echo "SUM_GUI=$DEB_GUI_NAME.sha256" >>$GITHUB_ENV
 
+        '
     - name: Upload release archive
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       shell: bash
-      run: |
-        version="${{ needs.create-release.outputs.version }}"
+      run: 'version="${{ needs.create-release.outputs.version }}"
+
         cd "$DEB_DIR"
+
         gh release upload "$version" "$DEB_CORE_NAME" "$SUM_CORE"
+
         gh release upload "$version" "$DEB_GUI_NAME" "$SUM_GUI"
+
+        '
